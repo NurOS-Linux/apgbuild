@@ -40,6 +40,9 @@ pub enum ApgError {
     #[error("failed to extract archive {0}")]
     ExtractFailed(PathBuf),
 
+    #[error("{0}")]
+    UnsupportedRecipe(String),
+
     #[error("path is not valid UTF-8: {0}")]
     NonUtf8Path(PathBuf),
 

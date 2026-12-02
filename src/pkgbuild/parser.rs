@@ -123,7 +123,15 @@ pub fn parse_pkgbuild(
         }
     };
 
-    let pkgname = scalar("pkgname").ok_or_else(|| ApgError::MissingVariable("pkgname".into()))?;
+    let mut names = array("pkgname");
+    if names.len() > 1 {
+        return Err(ApgError::UnsupportedRecipe(
+            "split packages (pkgname with several names) are not supported".into(),
+        ));
+    }
+    let pkgname = names
+        .pop()
+        .ok_or_else(|| ApgError::MissingVariable("pkgname".into()))?;
     let pkgver = scalar("pkgver").ok_or_else(|| ApgError::MissingVariable("pkgver".into()))?;
     let pkgrel = scalar("pkgrel").ok_or_else(|| ApgError::MissingVariable("pkgrel".into()))?;
     let pkgdesc = scalar("pkgdesc").unwrap_or_default();
