@@ -100,3 +100,58 @@ fn normalize_conf_path(path: &str) -> String {
         format!("/{}", path)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn normalizes_dependency_operators() {
+        assert_eq!(normalize_dependency("foo>=1.2"), "foo >= 1.2");
+        assert_eq!(normalize_dependency("foo = 1"), "foo = 1");
+        assert_eq!(normalize_dependency(" foo "), "foo");
+    }
+
+    #[test]
+    fn normalizes_conf_paths() {
+        assert_eq!(normalize_conf_path("etc/a.conf"), "/etc/a.conf");
+        assert_eq!(normalize_conf_path("/etc/a.conf"), "/etc/a.conf");
+        assert_eq!(normalize_conf_path("~/.a"), "~/.a");
+    }
+
+    #[test]
+    fn maps_architecture() {
+        assert_eq!(
+            map_architecture(&strings(&["any"]), "x86_64").unwrap(),
+            Some("all".to_string())
+        );
+        assert_eq!(
+            map_architecture(&strings(&["x86_64", "aarch64"]), "aarch64").unwrap(),
+            Some("aarch64".to_string())
+        );
+        assert!(map_architecture(&strings(&["aarch64"]), "x86_64").is_err());
+        assert!(map_architecture(&[], "mips").is_err());
+    }
+
+    #[test]
+    fn validates_package_type() {
+        assert!(validate_package_type("misc").is_ok());
+        assert!(validate_package_type("other").is_err());
+    }
+
+    #[test]
+    fn empty_pkgdir_rules() {
+        let metapackage = PkgbuildInfo::default();
+        assert!(allow_empty_pkgdir(&metapackage, "binary"));
+        let with_source = PkgbuildInfo {
+            source: strings(&["a.tar.gz"]),
+            ..Default::default()
+        };
+        assert!(!allow_empty_pkgdir(&with_source, "binary"));
+        assert!(allow_empty_pkgdir(&with_source, "misc"));
+    }
+}
