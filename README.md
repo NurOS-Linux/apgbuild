@@ -56,14 +56,14 @@ Useful flags:
 
 ### Sources: local files, downloads, and caching
 
-Every entry in `source=()` is resolved the same way makepkg resolves it, minus VCS sources (`git+`, `svn+`, and similar prefixes are not supported):
+Every entry in `source=()` is resolved the same way makepkg resolves it, minus VCS sources (`git+`, `svn+`, and similar prefixes) and `ftp://` URLs, which are rejected with an error:
 
 - **`name::url`** renames the fetched/copied file to `name`.
-- **`http://`, `https://`, `ftp://` URLs** are downloaded with `ureq` into a shared cache (`$XDG_CACHE_HOME/apg/sources`, or `~/.cache/apg/sources` if that's unset) keyed by filename, then copied into `src/`. A cache hit skips the network entirely, so repeated builds of the same version don't redownload anything.
-- **Everything else** is treated as a local filename and looked up first directly next to the recipe (`startdir/<name>`), then in a sibling `../files/<name>` directory, so patches and configs shared across multiple recipes don't need `local files_dir="${startdir}/../files"` boilerplate.
-- **`sha256sums=()`** is checked index-for-index against `source=()`; `'SKIP'` (or a missing entry) skips verification for that source, anything else must match exactly or the build fails before `prepare()`/`build()`/`package()` ever run.
+- **`http://`, `https://` URLs** are downloaded with `ureq` into a shared cache (`$XDG_CACHE_HOME/apg/sources`, or `~/.cache/apg/sources` if that's unset) keyed by URL and filename, then copied into `src/`. A cache hit skips the network. A cached file that fails its checksum is deleted and downloaded once more.
+- **Everything else** is treated as a local filename and looked up first directly next to the recipe (`startdir/<name>`), then in a sibling `../files/<name>` directory, so patches and configs shared across multiple recipes don't need `local files_dir="${startdir}/../files"` boilerplate. A local source that is not found is an error.
+- **`sha256sums=()` and `sha512sums=()`** are checked index-for-index against `source=()`, for local files and downloads alike. `source_<arch>`, `sha256sums_<arch>` and `sha512sums_<arch>` for the target architecture are appended to the generic arrays. Other checksum arrays (`md5sums`, `sha1sums`, `b2sums`, and so on) are not verified, and a warning is printed; `'SKIP'` (or a missing entry) skips verification for that source, anything else must match exactly or the build fails before `prepare()`/`build()`/`package()` ever run.
 
-Recognized local archives (`.tar.gz`/`.tgz`, `.tar.xz`/`.txz`, `.tar.bz2`/`.tbz2`, `.tar.zst`, `.tar`, `.zip`), whether they arrived via `source=()` or were just sitting next to the recipe, are extracted into `src/` in place, mirroring what makepkg does after fetching sources.
+Recognized archives (`.tar.gz`/`.tgz`, `.tar.xz`/`.txz`, `.tar.bz2`/`.tbz2`, `.tar.zst`, `.tar`, `.zip`) listed in `source=()` are extracted into `src/` in place, mirroring what makepkg does after fetching sources.
 
 `src/` is only prepared once and then reused by later runs (so an interrupted build can be resumed without redownloading); pass `--clean` to force a full re-prepare. `--clean` recursively makes everything writable before removing it, so read-only trees left behind by Go, Cargo, or Git (which mark files, and sometimes whole directories such as Go's module cache, as read-only) don't cause a `Permission denied`.
 
@@ -73,7 +73,7 @@ Because `package()` always installs into `$pkgdir` (a throwaway directory under 
 
 ### Symlinks
 
-`$pkgdir` trees commonly contain symlinks that don't resolve inside the build sandbox: relative ones like `libfoo.so -> libfoo.so.1` are fine once installed but may or may not point at something real inside `$pkgdir` depending on build order, and absolute ones like `python3 -> /usr/bin/python3.11` are never meant to resolve inside `$pkgdir` at all. `apgbuild` archives symlinks as symlinks (`tar`'s `follow_symlinks(false)`) instead of trying to open and read through them, so packages with library symlinks or other absolute/dangling links archive correctly instead of failing with an "No such file or directory" I/O error.
+`$pkgdir` trees commonly contain symlinks that don't resolve inside the build sandbox: relative ones like `libfoo.so -> libfoo.so.1` are fine once installed but may or may not point at something real inside `$pkgdir` depending on build order, and absolute ones like `python3 -> /usr/bin/python3.11` are never meant to resolve inside `$pkgdir` at all. `apgbuild` archives symlinks as symlinks instead of trying to open and read through them, so packages with library symlinks or other absolute/dangling links archive correctly instead of failing with an "No such file or directory" I/O error.
 
 ### Package information
 
