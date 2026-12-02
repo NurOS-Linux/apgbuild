@@ -23,6 +23,15 @@ pub fn prepare_srcdir(startdir: &Path, info: &PkgbuildInfo, clean: bool) -> Resu
     }
     fs::create_dir_all(&srcdir).map_err(|e| error::io(&srcdir, e))?;
 
+    if let Err(err) = populate_srcdir(startdir, &srcdir, info) {
+        let _ = remove_dir_all_writable(&srcdir);
+        return Err(err);
+    }
+
+    Ok(srcdir)
+}
+
+fn populate_srcdir(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Result<()> {
     for entry in fs::read_dir(startdir).map_err(|e| error::io(startdir, e))? {
         let entry = entry.map_err(|e| error::io(startdir, e))?;
         let file_name = entry.file_name();
@@ -34,9 +43,7 @@ pub fn prepare_srcdir(startdir: &Path, info: &PkgbuildInfo, clean: bool) -> Resu
         copy_recursive(&entry.path(), &dest)?;
     }
 
-    resolve_sources(startdir, &srcdir, info)?;
-
-    Ok(srcdir)
+    resolve_sources(startdir, srcdir, info)
 }
 
 fn resolve_sources(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Result<()> {
@@ -438,5 +445,14 @@ mod tests {
         let srcdir = prepare_srcdir(start.path(), &info, false).unwrap();
         assert!(srcdir.join("extra.tar").exists());
         assert!(!srcdir.join("inner.txt").exists());
+    }
+
+    #[test]
+    fn failed_preparation_leaves_no_srcdir() {
+        let start = tempfile::tempdir().unwrap();
+        fs::write(start.path().join("a.txt"), "hello").unwrap();
+        let info = info_with(&["a.txt"], &["00"]);
+        assert!(prepare_srcdir(start.path(), &info, false).is_err());
+        assert!(!start.path().join("src").exists());
     }
 }
