@@ -1,6 +1,6 @@
 [package]
 name = "apgbuild"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Converter of Arch Linux PKGBUILD packages into the APGv2 format used by NurOS"
 authors = ["AnmitaliDev <anmitalidev@nuros.org>"]
