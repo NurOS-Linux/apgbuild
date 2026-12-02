@@ -29,7 +29,7 @@ if [ "$RUN_PKGVER" = "1" ] && declare -f pkgver >/dev/null 2>&1; then
   cd "$STARTDIR"
 fi
 echo '###APGBUILD:VARS###'
-declare -p pkgname pkgver pkgrel epoch pkgdesc pkgtype maintainer arch url license tags depends optdepends makedepends conflicts provides replaces backup conf source sha256sums install 2>/dev/null || true
+declare -p pkgname pkgver pkgrel epoch pkgdesc pkgtype maintainer arch url license tags depends optdepends makedepends conflicts provides replaces backup conf source sha256sums sha512sums md5sums sha1sums sha224sums sha384sums b2sums cksums "source_${CARCH}" "sha256sums_${CARCH}" "sha512sums_${CARCH}" install 2>/dev/null || true
 echo '###APGBUILD:FUNCS###'
 for f in prepare build package; do
   if declare -f "$f" >/dev/null 2>&1; then
@@ -134,6 +134,25 @@ pub fn parse_pkgbuild(
         .filter(|l| !l.is_empty())
         .collect();
 
+    let mut source = array("source");
+    source.extend(array(&format!("source_{}", arch)));
+    let mut sha256sums = array("sha256sums");
+    sha256sums.extend(array(&format!("sha256sums_{}", arch)));
+    let mut sha512sums = array("sha512sums");
+    sha512sums.extend(array(&format!("sha512sums_{}", arch)));
+    let unsupported_checksums: Vec<String> = [
+        "md5sums",
+        "sha1sums",
+        "sha224sums",
+        "sha384sums",
+        "b2sums",
+        "cksums",
+    ]
+    .iter()
+    .filter(|name| !array(name).is_empty())
+    .map(|name| name.to_string())
+    .collect();
+
     let mut info = PkgbuildInfo {
         pkgname,
         pkgver,
@@ -154,8 +173,10 @@ pub fn parse_pkgbuild(
         replaces: array("replaces"),
         backup: array("backup"),
         conf: array("conf"),
-        source: array("source"),
-        sha256sums: array("sha256sums"),
+        source,
+        sha256sums,
+        sha512sums,
+        unsupported_checksums,
         install: scalar("install"),
         has_prepare_func: funcs.contains(&"prepare"),
         has_build_func: funcs.contains(&"build"),

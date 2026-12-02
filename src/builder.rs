@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha512};
 
 use crate::error::{self, ApgError, Result};
 use crate::pkgbuild::PkgbuildInfo;
@@ -236,28 +236,33 @@ fn download_cached(url: &str, filename: &str) -> Result<(PathBuf, bool)> {
 }
 
 fn verify_checksum(info: &PkgbuildInfo, idx: usize, name: &str, file: &Path) -> Result<()> {
-    let expected = match info.sha256sums.get(idx) {
-        Some(sum) if sum != "SKIP" => sum,
-        _ => return Ok(()),
-    };
+    if let Some(expected) = info.sha256sums.get(idx).filter(|sum| *sum != "SKIP") {
+        check_digest::<Sha256>(name, expected, file)?;
+    }
+    if let Some(expected) = info.sha512sums.get(idx).filter(|sum| *sum != "SKIP") {
+        check_digest::<Sha512>(name, expected, file)?;
+    }
+    Ok(())
+}
 
-    let actual = sha256_hex(file)?;
+fn check_digest<D: Digest>(name: &str, expected: &str, file: &Path) -> Result<()> {
+    let actual = hash_file::<D>(file)?;
     if actual.eq_ignore_ascii_case(expected) {
         Ok(())
     } else {
         Err(ApgError::ChecksumMismatch {
             name: name.to_string(),
-            expected: expected.clone(),
+            expected: expected.to_string(),
             actual,
         })
     }
 }
 
-fn sha256_hex(path: &Path) -> Result<String> {
+fn hash_file<D: Digest>(path: &Path) -> Result<String> {
     use std::io::Read;
 
     let mut file = fs::File::open(path).map_err(|e| error::io(path, e))?;
-    let mut hasher = Sha256::new();
+    let mut hasher = D::new();
     let mut buffer = [0u8; 65536];
     loop {
         let read = file.read(&mut buffer).map_err(|e| error::io(path, e))?;
@@ -266,9 +271,8 @@ fn sha256_hex(path: &Path) -> Result<String> {
         }
         hasher.update(&buffer[..read]);
     }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
+    let mut hex = String::new();
+    for byte in hasher.finalize() {
         hex.push_str(&format!("{:02x}", byte));
     }
     Ok(hex)
@@ -475,6 +479,16 @@ mod tests {
         fs::write(&file, "hello").unwrap();
         let info = info_with(&["a.txt"], &["SKIP"]);
         verify_checksum(&info, 0, "a.txt", &file).unwrap();
+    }
+
+    #[test]
+    fn sha512_is_verified() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        fs::write(&file, "hello").unwrap();
+        let mut info = info_with(&["a.txt"], &[]);
+        info.sha512sums = vec!["00".to_string()];
+        assert!(verify_checksum(&info, 0, "a.txt", &file).is_err());
     }
 
     #[test]

@@ -22,6 +22,8 @@ pub struct PkgbuildInfo {
     pub conf: Vec<String>,
     pub source: Vec<String>,
     pub sha256sums: Vec<String>,
+    pub sha512sums: Vec<String>,
+    pub unsupported_checksums: Vec<String>,
     pub install: Option<String>,
     pub has_prepare_func: bool,
     pub has_build_func: bool,

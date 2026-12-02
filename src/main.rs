@@ -59,6 +59,13 @@ fn run_build(args: BuildArgs) -> error::Result<()> {
 
     let (info, hooks) = pkgbuild::parse_pkgbuild(&startdir, &recipe_path, &srcdir, &arch, true)?;
 
+    for name in &info.unsupported_checksums {
+        eprintln!(
+            "apgbuild: warning: {} is not verified (only sha256sums and sha512sums are supported)",
+            name
+        );
+    }
+
     let package_type = args
         .package_type
         .or_else(|| info.pkgtype.clone())
