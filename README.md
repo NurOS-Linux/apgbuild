@@ -51,6 +51,7 @@ Useful flags:
 - `--tag foo --tag bar` (or `--tag foo,bar`) - overrides the recipe's native `tags=(...)`.
 - `-o, --output <path>` - exact output file path, or an existing directory to place the auto-named file into.
 - `--output-dir <dir>` - directory to place the auto-named `.apg` file into; created if missing. Takes effect when `--output` isn't given, or when `--output` points at a path that doesn't exist yet as a directory.
+- `--offline` - do not use the network: downloadable sources must already be in the cache (see `fetch` below), otherwise the build fails.
 - `-c, --clean` - wipe an existing `src/` before repreparing it, instead of reusing whatever a previous (possibly failed) run left behind.
 - `--sign-key mykey.key` - sign the resulting `.apg` file (see below).
 
@@ -70,6 +71,14 @@ Recognized archives (`.tar.gz`/`.tgz`, `.tar.xz`/`.txz`, `.tar.bz2`/`.tbz2`, `.t
 `prepare()`, `build()`, and `package()` run with `MAKEFLAGS` and `NINJAFLAGS` defaulted to `-j$(nproc)` if the recipe (or the environment `apgbuild` was invoked from) doesn't already set them, so a clean-room build isn't accidentally single-threaded.
 
 Because `package()` always installs into `$pkgdir` (a throwaway directory under a fresh `tempfile` temporary directory, never the real filesystem), running `apgbuild build` never writes to the host's real `/usr`, `/etc`, and so on, even when the recipe's `package()` uses `install -Dm... "$pkgdir/usr/bin/..."` verbatim, exactly as makepkg guarantees.
+
+### Fetching sources separately
+
+```
+apgbuild fetch ./path/to/pkgbuild-dir
+```
+
+Downloads every `http(s)` source into the cache and verifies its checksum, and checks that local sources exist and match their checksums. It does not create `src/` and does not run any recipe function. `--arch` selects which `source_<arch>` arrays are read, as in `build`. A later `apgbuild build --offline` uses only the cache, so the two steps can run on different machines or at different times. If preparing `src/` fails, the partial `src/` is removed so the next run starts clean.
 
 ### Symlinks
 
