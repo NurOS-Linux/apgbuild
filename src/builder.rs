@@ -2,6 +2,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
@@ -92,8 +93,7 @@ fn resolve_sources(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Resul
             if dest.exists() {
                 continue;
             }
-            let cached = download_cached(&location, &filename)?;
-            verify_checksum(info, idx, &filename, &cached)?;
+            let cached = fetch_verified(info, idx, &location, &filename)?;
             fs::copy(&cached, &dest).map_err(|e| error::io(&dest, e))?;
             if archive_kind(&filename).is_some() {
                 extract_archive(&dest, srcdir)?;
@@ -115,6 +115,25 @@ fn resolve_sources(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Resul
         }
     }
     Ok(())
+}
+
+fn fetch_verified(info: &PkgbuildInfo, idx: usize, url: &str, filename: &str) -> Result<PathBuf> {
+    let (cached, from_cache) = download_cached(url, filename)?;
+    let first = verify_checksum(info, idx, filename, &cached);
+    let err = match first {
+        Ok(()) => return Ok(cached),
+        Err(err) => err,
+    };
+    fs::remove_file(&cached).map_err(|e| error::io(&cached, e))?;
+    if !from_cache {
+        return Err(err);
+    }
+    let (fresh, _) = download_cached(url, filename)?;
+    if let Err(err) = verify_checksum(info, idx, filename, &fresh) {
+        fs::remove_file(&fresh).map_err(|e| error::io(&fresh, e))?;
+        return Err(err);
+    }
+    Ok(fresh)
 }
 
 fn split_source_entry(entry: &str) -> (Option<String>, String) {
@@ -168,18 +187,32 @@ fn source_cache_dir() -> PathBuf {
         .join("sources")
 }
 
-fn download_cached(url: &str, filename: &str) -> Result<PathBuf> {
+fn download_cached(url: &str, filename: &str) -> Result<(PathBuf, bool)> {
     let cache_dir = source_cache_dir();
     fs::create_dir_all(&cache_dir).map_err(|e| error::io(&cache_dir, e))?;
 
-    let cached_path = cache_dir.join(filename);
+    let url_digest = Sha256::digest(url.as_bytes());
+    let url_prefix: String = url_digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{:02x}", byte))
+        .collect();
+    let cache_name = format!("{}-{}", url_prefix, filename);
+
+    let cached_path = cache_dir.join(&cache_name);
     if cached_path.is_file() {
-        return Ok(cached_path);
+        return Ok((cached_path, true));
     }
 
     println!("apgbuild: downloading {}", url);
 
-    let response = ureq::get(url)
+    let config = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(60)))
+        .build();
+    let agent = ureq::Agent::new_with_config(config);
+    let response = agent
+        .get(url)
         .call()
         .map_err(|e| ApgError::Download(url.to_string(), e.to_string()))?;
     let status = response.status();
@@ -190,7 +223,7 @@ fn download_cached(url: &str, filename: &str) -> Result<PathBuf> {
         ));
     }
 
-    let tmp_path = cache_dir.join(format!("{}.part", filename));
+    let tmp_path = cache_dir.join(format!("{}.part", cache_name));
     {
         let mut file = fs::File::create(&tmp_path).map_err(|e| error::io(&tmp_path, e))?;
         let body = response.into_body();
@@ -199,7 +232,7 @@ fn download_cached(url: &str, filename: &str) -> Result<PathBuf> {
     }
     fs::rename(&tmp_path, &cached_path).map_err(|e| error::io(&cached_path, e))?;
 
-    Ok(cached_path)
+    Ok((cached_path, false))
 }
 
 fn verify_checksum(info: &PkgbuildInfo, idx: usize, name: &str, file: &Path) -> Result<()> {
