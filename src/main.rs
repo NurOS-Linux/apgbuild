@@ -1,6 +1,7 @@
 mod builder;
 mod cli;
 mod error;
+mod info;
 mod mapper;
 mod metadata;
 mod packager;
@@ -13,7 +14,7 @@ use std::path::PathBuf;
 use clap::Parser;
 use dryoc::sign::SigningKeyPair;
 
-use cli::{BuildArgs, Cli, Command, KeygenArgs, VerifyArgs};
+use cli::{BuildArgs, Cli, Command, InfoArgs, KeygenArgs, VerifyArgs};
 use packager::{Compression, PackageInputs};
 
 fn main() {
@@ -23,6 +24,7 @@ fn main() {
         Command::Build(args) => run_build(args),
         Command::Keygen(args) => run_keygen(args),
         Command::Verify(args) => run_verify(args),
+        Command::Info(args) => run_info(args),
     };
 
     if let Err(err) = result {
@@ -147,6 +149,33 @@ fn run_build(args: BuildArgs) -> error::Result<()> {
     }
 
     println!("apgbuild: done, wrote {}", output_path.display());
+    Ok(())
+}
+
+fn run_info(args: InfoArgs) -> error::Result<()> {
+    let startdir = args
+        .dir
+        .canonicalize()
+        .map_err(|e| error::io(&args.dir, e))?;
+    let recipe_path = pkgbuild::find_recipe(&startdir)?;
+    let arch = args.arch.unwrap_or_else(default_arch);
+    let (info, _) = pkgbuild::parse_pkgbuild(&startdir, &recipe_path, &startdir, &arch, false)?;
+
+    let map_options = mapper::resolve_options(
+        &info,
+        &recipe_path,
+        arch,
+        args.package_type,
+        args.maintainer,
+        args.tags,
+    );
+    let metadata = mapper::map_to_metadata(&info, &map_options)?;
+
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&metadata)?);
+    } else {
+        info::print_text(&metadata);
+    }
     Ok(())
 }
 

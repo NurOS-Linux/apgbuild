@@ -14,6 +14,7 @@ pub enum Command {
     Build(BuildArgs),
     Keygen(KeygenArgs),
     Verify(VerifyArgs),
+    Info(InfoArgs),
 }
 
 #[derive(Debug, Parser)]
@@ -63,4 +64,24 @@ pub struct VerifyArgs {
 
     #[arg(long = "signature")]
     pub signature: Option<PathBuf>,
+}
+
+#[derive(Debug, Parser)]
+pub struct InfoArgs {
+    pub dir: PathBuf,
+
+    #[arg(long = "json")]
+    pub json: bool,
+
+    #[arg(long = "arch")]
+    pub arch: Option<String>,
+
+    #[arg(long = "type")]
+    pub package_type: Option<String>,
+
+    #[arg(long = "maintainer")]
+    pub maintainer: Option<String>,
+
+    #[arg(long = "tag", value_delimiter = ',')]
+    pub tags: Vec<String>,
 }

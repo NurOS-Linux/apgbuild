@@ -75,6 +75,14 @@ Because `package()` always installs into `$pkgdir` (a throwaway directory under 
 
 `$pkgdir` trees commonly contain symlinks that don't resolve inside the build sandbox: relative ones like `libfoo.so -> libfoo.so.1` are fine once installed but may or may not point at something real inside `$pkgdir` depending on build order, and absolute ones like `python3 -> /usr/bin/python3.11` are never meant to resolve inside `$pkgdir` at all. `apgbuild` archives symlinks as symlinks (`tar`'s `follow_symlinks(false)`) instead of trying to open and read through them, so packages with library symlinks or other absolute/dangling links archive correctly instead of failing with an "No such file or directory" I/O error.
 
+### Package information
+
+```
+apgbuild info ./path/to/pkgbuild-dir --json
+```
+
+Prints the metadata that `build` would write to `metadata.json`, without downloading sources or running any build function. Without `--json` the same fields are printed as `key: value` lines. `--arch`, `--type`, `--maintainer` and `--tag` behave as in `build`. `pkgver()` is not executed, so a recipe that computes its version dynamically reports the static `pkgver=` value.
+
 ### Key generation
 
 ```
