@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use clap::Parser;
 use dryoc::sign::SigningKeyPair;
 
-use cli::{BuildArgs, Cli, Command, InfoArgs, KeygenArgs, VerifyArgs};
+use cli::{BuildArgs, Cli, Command, FetchArgs, InfoArgs, KeygenArgs, VerifyArgs};
 use packager::{Compression, PackageInputs};
 
 fn main() {
@@ -26,6 +26,7 @@ fn main() {
         Command::Keygen(args) => run_keygen(args),
         Command::Verify(args) => run_verify(args),
         Command::Info(args) => run_info(args),
+        Command::Fetch(args) => run_fetch(args),
     };
 
     if let Err(err) = result {
@@ -57,7 +58,7 @@ fn run_build(args: BuildArgs) -> error::Result<()> {
         pkgbuild::parse_pkgbuild(&startdir, &recipe_path, &startdir, &arch, false)?;
 
     println!("apgbuild: preparing source tree");
-    let srcdir = fetch::prepare_srcdir(&startdir, &light_info, args.clean)?;
+    let srcdir = fetch::prepare_srcdir(&startdir, &light_info, args.clean, args.offline)?;
 
     let (info, hooks) = pkgbuild::parse_pkgbuild(&startdir, &recipe_path, &srcdir, &arch, true)?;
 
@@ -150,6 +151,21 @@ fn run_build(args: BuildArgs) -> error::Result<()> {
     }
 
     println!("apgbuild: done, wrote {}", output_path.display());
+    Ok(())
+}
+
+fn run_fetch(args: FetchArgs) -> error::Result<()> {
+    let startdir = args
+        .dir
+        .canonicalize()
+        .map_err(|e| error::io(&args.dir, e))?;
+    let recipe_path = pkgbuild::find_recipe(&startdir)?;
+    let arch = args.arch.unwrap_or_else(default_arch);
+    let (info, _) = pkgbuild::parse_pkgbuild(&startdir, &recipe_path, &startdir, &arch, false)?;
+
+    fetch::fetch_sources(&startdir, &info)?;
+
+    println!("apgbuild: fetched {} sources", info.source.len());
     Ok(())
 }
 

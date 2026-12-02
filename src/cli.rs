@@ -15,6 +15,7 @@ pub enum Command {
     Keygen(KeygenArgs),
     Verify(VerifyArgs),
     Info(InfoArgs),
+    Fetch(FetchArgs),
 }
 
 #[derive(Debug, Parser)]
@@ -47,6 +48,9 @@ pub struct BuildArgs {
 
     #[arg(short = 'c', long = "clean")]
     pub clean: bool,
+
+    #[arg(long = "offline")]
+    pub offline: bool,
 }
 
 #[derive(Debug, Parser)]
@@ -84,4 +88,12 @@ pub struct InfoArgs {
 
     #[arg(long = "tag", value_delimiter = ',')]
     pub tags: Vec<String>,
+}
+
+#[derive(Debug, Parser)]
+pub struct FetchArgs {
+    pub dir: PathBuf,
+
+    #[arg(long = "arch")]
+    pub arch: Option<String>,
 }

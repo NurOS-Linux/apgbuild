@@ -11,7 +11,12 @@ use crate::pkgbuild::PkgbuildInfo;
 
 const EXCLUDED_FROM_SRC_COPY: &[&str] = &["APGBUILD", "PKGBUILD", "src", "pkg"];
 
-pub fn prepare_srcdir(startdir: &Path, info: &PkgbuildInfo, clean: bool) -> Result<PathBuf> {
+pub fn prepare_srcdir(
+    startdir: &Path,
+    info: &PkgbuildInfo,
+    clean: bool,
+    offline: bool,
+) -> Result<PathBuf> {
     let srcdir = startdir.join("src");
 
     if clean && srcdir.exists() {
@@ -23,7 +28,7 @@ pub fn prepare_srcdir(startdir: &Path, info: &PkgbuildInfo, clean: bool) -> Resu
     }
     fs::create_dir_all(&srcdir).map_err(|e| error::io(&srcdir, e))?;
 
-    if let Err(err) = populate_srcdir(startdir, &srcdir, info) {
+    if let Err(err) = populate_srcdir(startdir, &srcdir, info, offline) {
         let _ = remove_dir_all_writable(&srcdir);
         return Err(err);
     }
@@ -31,7 +36,12 @@ pub fn prepare_srcdir(startdir: &Path, info: &PkgbuildInfo, clean: bool) -> Resu
     Ok(srcdir)
 }
 
-fn populate_srcdir(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Result<()> {
+fn populate_srcdir(
+    startdir: &Path,
+    srcdir: &Path,
+    info: &PkgbuildInfo,
+    offline: bool,
+) -> Result<()> {
     for entry in fs::read_dir(startdir).map_err(|e| error::io(startdir, e))? {
         let entry = entry.map_err(|e| error::io(startdir, e))?;
         let file_name = entry.file_name();
@@ -43,10 +53,40 @@ fn populate_srcdir(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Resul
         copy_recursive(&entry.path(), &dest)?;
     }
 
-    resolve_sources(startdir, srcdir, info)
+    resolve_sources(startdir, srcdir, info, offline)
 }
 
-fn resolve_sources(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Result<()> {
+pub fn fetch_sources(startdir: &Path, info: &PkgbuildInfo) -> Result<()> {
+    for (idx, entry) in info.source.iter().enumerate() {
+        let (rename, location) = split_source_entry(entry);
+        let location = strip_fragment(&location);
+
+        if is_unsupported_scheme(&location) {
+            return Err(ApgError::UnsupportedSource(entry.clone()));
+        }
+
+        if is_url(&location) {
+            let filename = rename.unwrap_or_else(|| basename_from_url(&location));
+            let cached = fetch_verified(info, idx, &location, &filename, false)?;
+            println!("apgbuild: cached {}", cached.display());
+        } else {
+            let filename = rename.unwrap_or_else(|| location.clone());
+            let found = find_local_file(startdir, &filename)
+                .ok_or_else(|| ApgError::SourceNotFound(filename.clone()))?;
+            if found.is_file() {
+                verify_checksum(info, idx, &filename, &found)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn resolve_sources(
+    startdir: &Path,
+    srcdir: &Path,
+    info: &PkgbuildInfo,
+    offline: bool,
+) -> Result<()> {
     for (idx, entry) in info.source.iter().enumerate() {
         let (rename, location) = split_source_entry(entry);
         let location = strip_fragment(&location);
@@ -61,7 +101,7 @@ fn resolve_sources(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Resul
             if dest.exists() {
                 continue;
             }
-            let cached = fetch_verified(info, idx, &location, &filename)?;
+            let cached = fetch_verified(info, idx, &location, &filename, offline)?;
             fs::copy(&cached, &dest).map_err(|e| error::io(&dest, e))?;
             if archive_kind(&filename).is_some() {
                 extract_archive(&dest, srcdir)?;
@@ -85,18 +125,24 @@ fn resolve_sources(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Resul
     Ok(())
 }
 
-fn fetch_verified(info: &PkgbuildInfo, idx: usize, url: &str, filename: &str) -> Result<PathBuf> {
-    let (cached, from_cache) = download_cached(url, filename)?;
+fn fetch_verified(
+    info: &PkgbuildInfo,
+    idx: usize,
+    url: &str,
+    filename: &str,
+    offline: bool,
+) -> Result<PathBuf> {
+    let (cached, from_cache) = download_cached(url, filename, offline)?;
     let first = verify_checksum(info, idx, filename, &cached);
     let err = match first {
         Ok(()) => return Ok(cached),
         Err(err) => err,
     };
     fs::remove_file(&cached).map_err(|e| error::io(&cached, e))?;
-    if !from_cache {
+    if !from_cache || offline {
         return Err(err);
     }
-    let (fresh, _) = download_cached(url, filename)?;
+    let (fresh, _) = download_cached(url, filename, false)?;
     if let Err(err) = verify_checksum(info, idx, filename, &fresh) {
         fs::remove_file(&fresh).map_err(|e| error::io(&fresh, e))?;
         return Err(err);
@@ -155,7 +201,7 @@ fn source_cache_dir() -> PathBuf {
         .join("sources")
 }
 
-fn download_cached(url: &str, filename: &str) -> Result<(PathBuf, bool)> {
+fn download_cached(url: &str, filename: &str, offline: bool) -> Result<(PathBuf, bool)> {
     let cache_dir = source_cache_dir();
     fs::create_dir_all(&cache_dir).map_err(|e| error::io(&cache_dir, e))?;
 
@@ -170,6 +216,10 @@ fn download_cached(url: &str, filename: &str) -> Result<(PathBuf, bool)> {
     let cached_path = cache_dir.join(&cache_name);
     if cached_path.is_file() {
         return Ok((cached_path, true));
+    }
+
+    if offline {
+        return Err(ApgError::NotCached(url.to_string()));
     }
 
     println!("apgbuild: downloading {}", url);
@@ -390,10 +440,10 @@ mod tests {
         fs::write(src.path().join("a.txt"), "hello").unwrap();
 
         let good = info_with(&["a.txt"], &[HELLO_SHA256]);
-        resolve_sources(start.path(), src.path(), &good).unwrap();
+        resolve_sources(start.path(), src.path(), &good, false).unwrap();
 
         let bad = info_with(&["a.txt"], &["00"]);
-        let err = resolve_sources(start.path(), src.path(), &bad).unwrap_err();
+        let err = resolve_sources(start.path(), src.path(), &bad, false).unwrap_err();
         assert!(matches!(err, ApgError::ChecksumMismatch { .. }));
     }
 
@@ -421,7 +471,7 @@ mod tests {
         let start = tempfile::tempdir().unwrap();
         let src = tempfile::tempdir().unwrap();
         let info = info_with(&["missing.patch"], &["SKIP"]);
-        let err = resolve_sources(start.path(), src.path(), &info).unwrap_err();
+        let err = resolve_sources(start.path(), src.path(), &info, false).unwrap_err();
         assert!(matches!(err, ApgError::SourceNotFound(_)));
     }
 
@@ -442,9 +492,53 @@ mod tests {
         assert!(status.success());
 
         let info = info_with(&[], &[]);
-        let srcdir = prepare_srcdir(start.path(), &info, false).unwrap();
+        let srcdir = prepare_srcdir(start.path(), &info, false, false).unwrap();
         assert!(srcdir.join("extra.tar").exists());
         assert!(!srcdir.join("inner.txt").exists());
+    }
+
+    #[test]
+    fn offline_cache_miss_is_an_error() {
+        let cache = tempfile::tempdir().unwrap();
+        std::env::set_var("XDG_CACHE_HOME", cache.path());
+        let err =
+            download_cached("https://example.invalid/a.tar.gz", "a.tar.gz", true).unwrap_err();
+        assert!(matches!(err, ApgError::NotCached(_)));
+        assert!(!cache
+            .path()
+            .join("apg")
+            .join("sources")
+            .read_dir()
+            .unwrap()
+            .any(|_| true));
+    }
+
+    #[test]
+    fn fetch_checks_local_sources_without_touching_srcdir() {
+        let start = tempfile::tempdir().unwrap();
+        fs::write(start.path().join("a.txt"), "hello").unwrap();
+
+        let good = info_with(&["a.txt"], &[HELLO_SHA256]);
+        fetch_sources(start.path(), &good).unwrap();
+        assert!(!start.path().join("src").exists());
+
+        let bad = info_with(&["a.txt"], &["00"]);
+        assert!(matches!(
+            fetch_sources(start.path(), &bad).unwrap_err(),
+            ApgError::ChecksumMismatch { .. }
+        ));
+
+        let missing = info_with(&["b.txt"], &["SKIP"]);
+        assert!(matches!(
+            fetch_sources(start.path(), &missing).unwrap_err(),
+            ApgError::SourceNotFound(_)
+        ));
+
+        let vcs = info_with(&["git+https://x/y.git"], &["SKIP"]);
+        assert!(matches!(
+            fetch_sources(start.path(), &vcs).unwrap_err(),
+            ApgError::UnsupportedSource(_)
+        ));
     }
 
     #[test]
@@ -452,7 +546,7 @@ mod tests {
         let start = tempfile::tempdir().unwrap();
         fs::write(start.path().join("a.txt"), "hello").unwrap();
         let info = info_with(&["a.txt"], &["00"]);
-        assert!(prepare_srcdir(start.path(), &info, false).is_err());
+        assert!(prepare_srcdir(start.path(), &info, false, false).is_err());
         assert!(!start.path().join("src").exists());
     }
 }

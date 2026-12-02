@@ -43,6 +43,9 @@ pub enum ApgError {
     #[error("{0}")]
     UnsupportedRecipe(String),
 
+    #[error("source '{0}' is not in the cache and --offline was given")]
+    NotCached(String),
+
     #[error("path is not valid UTF-8: {0}")]
     NonUtf8Path(PathBuf),
 
