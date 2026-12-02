@@ -1,6 +1,7 @@
 mod builder;
 mod cli;
 mod error;
+mod fetch;
 mod info;
 mod mapper;
 mod metadata;
@@ -56,7 +57,7 @@ fn run_build(args: BuildArgs) -> error::Result<()> {
         pkgbuild::parse_pkgbuild(&startdir, &recipe_path, &startdir, &arch, false)?;
 
     println!("apgbuild: preparing source tree");
-    let srcdir = builder::prepare_srcdir(&startdir, &light_info, args.clean)?;
+    let srcdir = fetch::prepare_srcdir(&startdir, &light_info, args.clean)?;
 
     let (info, hooks) = pkgbuild::parse_pkgbuild(&startdir, &recipe_path, &srcdir, &arch, true)?;
 
