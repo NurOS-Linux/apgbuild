@@ -31,6 +31,15 @@ pub enum ApgError {
     #[error("build script exited with status {0}")]
     BuildFailed(String),
 
+    #[error("unsupported source '{0}': only local files and http(s) URLs are supported")]
+    UnsupportedSource(String),
+
+    #[error("source file '{0}' not found next to the recipe or in ../files")]
+    SourceNotFound(String),
+
+    #[error("failed to extract archive {0}")]
+    ExtractFailed(PathBuf),
+
     #[error("path is not valid UTF-8: {0}")]
     NonUtf8Path(PathBuf),
 

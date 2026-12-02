@@ -72,7 +72,6 @@ pub fn prepare_srcdir(startdir: &Path, info: &PkgbuildInfo, clean: bool) -> Resu
         copy_recursive(&entry.path(), &dest)?;
     }
 
-    extract_local_archives(&srcdir)?;
     resolve_sources(startdir, &srcdir, info)?;
 
     Ok(srcdir)
@@ -82,6 +81,10 @@ fn resolve_sources(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Resul
     for (idx, entry) in info.source.iter().enumerate() {
         let (rename, location) = split_source_entry(entry);
         let location = strip_fragment(&location);
+
+        if is_unsupported_scheme(&location) {
+            return Err(ApgError::UnsupportedSource(entry.clone()));
+        }
 
         if is_url(&location) {
             let filename = rename.unwrap_or_else(|| basename_from_url(&location));
@@ -98,11 +101,12 @@ fn resolve_sources(startdir: &Path, srcdir: &Path, info: &PkgbuildInfo) -> Resul
         } else {
             let filename = rename.unwrap_or_else(|| location.clone());
             let dest = srcdir.join(&filename);
-            if dest.exists() {
-                continue;
-            }
-            if let Some(found) = find_local_file(startdir, &filename) {
+            if !dest.exists() {
+                let found = find_local_file(startdir, &filename)
+                    .ok_or_else(|| ApgError::SourceNotFound(filename.clone()))?;
                 copy_recursive(&found, &dest)?;
+            }
+            if dest.is_file() {
                 verify_checksum(info, idx, &filename, &dest)?;
                 if archive_kind(&filename).is_some() {
                     extract_archive(&dest, srcdir)?;
@@ -128,9 +132,13 @@ fn strip_fragment(location: &str) -> String {
 }
 
 fn is_url(location: &str) -> bool {
-    location.starts_with("http://")
-        || location.starts_with("https://")
-        || location.starts_with("ftp://")
+    location.starts_with("http://") || location.starts_with("https://")
+}
+
+fn is_unsupported_scheme(location: &str) -> bool {
+    ["ftp://", "git+", "svn+", "hg+", "bzr+", "fossil+"]
+        .iter()
+        .any(|prefix| location.starts_with(prefix))
 }
 
 fn basename_from_url(url: &str) -> String {
@@ -233,22 +241,6 @@ fn sha256_hex(path: &Path) -> Result<String> {
     Ok(hex)
 }
 
-fn extract_local_archives(srcdir: &Path) -> Result<()> {
-    for entry in fs::read_dir(srcdir).map_err(|e| error::io(srcdir, e))? {
-        let entry = entry.map_err(|e| error::io(srcdir, e))?;
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if archive_kind(&name).is_some() {
-            extract_archive(&path, srcdir)?;
-        }
-    }
-    Ok(())
-}
-
 fn archive_kind(name: &str) -> Option<&'static str> {
     let suffixes: &[(&str, &str)] = &[
         (".tar.gz", "tar"),
@@ -291,13 +283,7 @@ fn extract_archive(archive: &Path, srcdir: &Path) -> Result<()> {
     .map_err(ApgError::BashSpawn)?;
 
     if !status.success() {
-        return Err(ApgError::BashFailed {
-            status: status.to_string(),
-            stderr: format!(
-                "failed to extract local source archive {}",
-                archive.display()
-            ),
-        });
+        return Err(ApgError::ExtractFailed(archive.to_path_buf()));
     }
     Ok(())
 }
@@ -392,4 +378,100 @@ pub fn run_build_and_package(
         pkgdir,
         _tempdir: tempdir,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info_with(source: &[&str], sha256: &[&str]) -> PkgbuildInfo {
+        PkgbuildInfo {
+            source: source.iter().map(|s| s.to_string()).collect(),
+            sha256sums: sha256.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    const HELLO_SHA256: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+
+    #[test]
+    fn detects_archive_kinds() {
+        assert_eq!(archive_kind("a.tar.gz"), Some("tar"));
+        assert_eq!(archive_kind("a.zip"), Some("zip"));
+        assert_eq!(archive_kind("a.patch"), None);
+    }
+
+    #[test]
+    fn splits_source_entries() {
+        assert_eq!(
+            split_source_entry("name.tgz::https://x/y"),
+            (Some("name.tgz".to_string()), "https://x/y".to_string())
+        );
+        assert_eq!(split_source_entry("a.patch"), (None, "a.patch".to_string()));
+        assert_eq!(strip_fragment("https://x/y#tag=1"), "https://x/y");
+    }
+
+    #[test]
+    fn rejects_vcs_and_ftp_sources() {
+        assert!(is_unsupported_scheme("git+https://x/y.git"));
+        assert!(is_unsupported_scheme("ftp://x/y"));
+        assert!(!is_unsupported_scheme("https://x/y"));
+        assert!(is_url("https://x/y"));
+        assert!(!is_url("ftp://x/y"));
+    }
+
+    #[test]
+    fn checksum_of_local_source_is_enforced() {
+        let start = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        fs::write(start.path().join("a.txt"), "hello").unwrap();
+        fs::write(src.path().join("a.txt"), "hello").unwrap();
+
+        let good = info_with(&["a.txt"], &[HELLO_SHA256]);
+        resolve_sources(start.path(), src.path(), &good).unwrap();
+
+        let bad = info_with(&["a.txt"], &["00"]);
+        let err = resolve_sources(start.path(), src.path(), &bad).unwrap_err();
+        assert!(matches!(err, ApgError::ChecksumMismatch { .. }));
+    }
+
+    #[test]
+    fn skip_checksum_is_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        fs::write(&file, "hello").unwrap();
+        let info = info_with(&["a.txt"], &["SKIP"]);
+        verify_checksum(&info, 0, "a.txt", &file).unwrap();
+    }
+
+    #[test]
+    fn missing_local_source_is_an_error() {
+        let start = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let info = info_with(&["missing.patch"], &["SKIP"]);
+        let err = resolve_sources(start.path(), src.path(), &info).unwrap_err();
+        assert!(matches!(err, ApgError::SourceNotFound(_)));
+    }
+
+    #[test]
+    fn unlisted_local_archive_is_not_extracted() {
+        let start = tempfile::tempdir().unwrap();
+        let payload = tempfile::tempdir().unwrap();
+        fs::write(payload.path().join("inner.txt"), "x").unwrap();
+        let archive = start.path().join("extra.tar");
+        let status = Command::new("tar")
+            .arg("cf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(payload.path())
+            .arg("inner.txt")
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let info = info_with(&[], &[]);
+        let srcdir = prepare_srcdir(start.path(), &info, false).unwrap();
+        assert!(srcdir.join("extra.tar").exists());
+        assert!(!srcdir.join("inner.txt").exists());
+    }
 }
