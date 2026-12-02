@@ -28,6 +28,12 @@ pub enum ApgError {
     #[error("package() produced no files in pkgdir, nothing to package")]
     EmptyPkgdir,
 
+    #[error("build script exited with status {0}")]
+    BuildFailed(String),
+
+    #[error("path is not valid UTF-8: {0}")]
+    NonUtf8Path(PathBuf),
+
     #[error("failed to download source '{0}': {1}")]
     Download(String, String),
 
@@ -65,4 +71,9 @@ pub fn io(path: impl Into<PathBuf>, source: std::io::Error) -> ApgError {
         path: path.into(),
         source,
     }
+}
+
+pub fn path_str(path: &std::path::Path) -> Result<&str> {
+    path.to_str()
+        .ok_or_else(|| ApgError::NonUtf8Path(path.to_path_buf()))
 }

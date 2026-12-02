@@ -46,8 +46,6 @@ fi
 
 pub struct BuildOutput {
     pub pkgdir: PathBuf,
-    #[allow(dead_code)]
-    pub srcdir: PathBuf,
     _tempdir: tempfile::TempDir,
 }
 
@@ -353,7 +351,6 @@ fn set_writable(path: &Path, meta: &fs::Metadata) -> Result<()> {
     fs::set_permissions(path, perms).map_err(|e| error::io(path, e))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn run_build_and_package(
     startdir: &Path,
     recipe_path: &Path,
@@ -369,13 +366,13 @@ pub fn run_build_and_package(
     let pkgdir = tempdir.path().join("pkg");
     fs::create_dir_all(&pkgdir).map_err(|e| error::io(&pkgdir, e))?;
 
-    crate::pkgbuild::bash_run(
+    crate::pkgbuild::bash_run_streaming(
         BUILD_SCRIPT,
         &[
-            startdir.to_str().unwrap_or("."),
-            recipe_path.to_str().unwrap_or("PKGBUILD"),
-            srcdir.to_str().unwrap_or("."),
-            pkgdir.to_str().unwrap_or("."),
+            error::path_str(startdir)?,
+            error::path_str(recipe_path)?,
+            error::path_str(srcdir)?,
+            error::path_str(&pkgdir)?,
             &info.pkgver,
             &info.pkgrel,
             arch,
@@ -393,7 +390,6 @@ pub fn run_build_and_package(
 
     Ok(BuildOutput {
         pkgdir,
-        srcdir: srcdir.to_path_buf(),
         _tempdir: tempdir,
     })
 }

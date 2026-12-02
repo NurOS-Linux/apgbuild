@@ -81,9 +81,9 @@ pub fn parse_pkgbuild(
     let output = run_bash_script(
         EXTRACT_SCRIPT,
         &[
-            startdir.to_str().unwrap_or("."),
-            recipe_path.to_str().unwrap_or("PKGBUILD"),
-            srcdir.to_str().unwrap_or("."),
+            crate::error::path_str(startdir)?,
+            crate::error::path_str(recipe_path)?,
+            crate::error::path_str(srcdir)?,
             arch,
             if run_pkgver { "1" } else { "0" },
         ],
@@ -200,7 +200,7 @@ pub fn parse_install_hooks(install_file: &Path, cwd: &Path) -> Result<InstallHoo
 
     let output = run_bash_script(
         INSTALL_HOOKS_SCRIPT,
-        &[install_file.to_str().unwrap_or("")],
+        &[crate::error::path_str(install_file)?],
         cwd,
     )?;
 

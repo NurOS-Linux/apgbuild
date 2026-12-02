@@ -32,6 +32,24 @@ pub fn run_bash_script(script: &str, args: &[&str], cwd: &Path) -> Result<String
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+pub fn run_bash_streaming(script: &str, args: &[&str], cwd: &Path) -> Result<()> {
+    let status = Command::new("bash")
+        .arg("--noprofile")
+        .arg("--norc")
+        .arg("-c")
+        .arg(script)
+        .arg("apgbuild")
+        .args(args)
+        .current_dir(cwd)
+        .status()
+        .map_err(ApgError::BashSpawn)?;
+
+    if !status.success() {
+        return Err(ApgError::BuildFailed(status.to_string()));
+    }
+    Ok(())
+}
+
 pub fn parse_declare_block(block: &str) -> Result<HashMap<String, DeclareValue>> {
     let mut map = HashMap::new();
     for line in block.lines() {
