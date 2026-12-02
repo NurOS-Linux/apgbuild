@@ -226,3 +226,29 @@ fn parse_hook_chunks(text: &str) -> Result<InstallHooks> {
 
     Ok(hooks)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_hook_chunks() {
+        let text = "###APGBUILD:HOOK:post_install###\npost_install () {\n echo hi\n}\n###APGBUILD:HOOK:pre_remove###\npre_remove () {\n :\n}\n";
+        let hooks = parse_hook_chunks(text).unwrap();
+        assert!(hooks.post_install.unwrap().contains("echo hi"));
+        assert!(hooks.pre_remove.is_some());
+        assert!(hooks.pre_install.is_none());
+        assert!(hooks.post_remove.is_none());
+    }
+
+    #[test]
+    fn maintainer_comment_is_extracted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("PKGBUILD");
+        fs::write(&path, "# Maintainer: Jane <jane@example.org>\npkgname=x\n").unwrap();
+        assert_eq!(
+            extract_maintainer_comment(&path).as_deref(),
+            Some("Jane <jane@example.org>")
+        );
+    }
+}
