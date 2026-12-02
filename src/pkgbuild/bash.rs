@@ -153,3 +153,42 @@ fn unescape_quoted(text: &str) -> Result<(String, usize)> {
     }
     Err(ApgError::DeclareParse(text.to_string()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_scalar_and_array() {
+        let block = "declare -- pkgname=\"foo\"\ndeclare -a depends=([0]=\"a>=1\" [1]=\"b\")\n";
+        let map = parse_declare_block(block).unwrap();
+        match map.get("pkgname") {
+            Some(DeclareValue::Scalar(s)) => assert_eq!(s, "foo"),
+            other => panic!("unexpected {:?}", other),
+        }
+        match map.get("depends") {
+            Some(DeclareValue::Array(items)) => assert_eq!(items, &["a>=1", "b"]),
+            other => panic!("unexpected {:?}", other),
+        }
+    }
+
+    #[test]
+    fn unescapes_quotes_and_backslashes() {
+        let block = "declare -- pkgdesc=\"say \\\"hi\\\" \\\\ ok\"\n";
+        let map = parse_declare_block(block).unwrap();
+        match map.get("pkgdesc") {
+            Some(DeclareValue::Scalar(s)) => assert_eq!(s, "say \"hi\" \\ ok"),
+            other => panic!("unexpected {:?}", other),
+        }
+    }
+
+    #[test]
+    fn rejects_unterminated_string() {
+        assert!(parse_declare_block("declare -- a=\"oops\n").is_err());
+    }
+
+    #[test]
+    fn ignores_non_declare_lines() {
+        assert!(parse_declare_block("garbage\n").unwrap().is_empty());
+    }
+}
