@@ -1,12 +1,42 @@
+use std::path::Path;
+
 use crate::error::{ApgError, Result};
 use crate::metadata::Metadata;
-use crate::pkgbuild::PkgbuildInfo;
+use crate::pkgbuild::{self, PkgbuildInfo};
 
 pub struct MapOptions {
     pub arch: String,
     pub package_type: String,
     pub maintainer: String,
     pub tags: Vec<String>,
+}
+
+pub fn resolve_options(
+    info: &PkgbuildInfo,
+    recipe_path: &Path,
+    arch: String,
+    package_type: Option<String>,
+    maintainer: Option<String>,
+    tags: Vec<String>,
+) -> MapOptions {
+    let package_type = package_type
+        .or_else(|| info.pkgtype.clone())
+        .unwrap_or_else(|| "binary".to_string());
+    let maintainer = maintainer
+        .or_else(|| info.maintainer.clone())
+        .or_else(|| pkgbuild::extract_maintainer_comment(recipe_path))
+        .unwrap_or_else(|| "Unknown".to_string());
+    let tags = if tags.is_empty() {
+        info.tags.clone()
+    } else {
+        tags
+    };
+    MapOptions {
+        arch,
+        package_type,
+        maintainer,
+        tags,
+    }
 }
 
 pub fn map_to_metadata(info: &PkgbuildInfo, opts: &MapOptions) -> Result<Metadata> {
@@ -135,6 +165,49 @@ mod tests {
         );
         assert!(map_architecture(&strings(&["aarch64"]), "x86_64").is_err());
         assert!(map_architecture(&[], "mips").is_err());
+    }
+
+    #[test]
+    fn explicit_options_override_recipe_values() {
+        let info = PkgbuildInfo {
+            pkgtype: Some("misc".into()),
+            maintainer: Some("Recipe <r@example.org>".into()),
+            tags: strings(&["recipe"]),
+            ..Default::default()
+        };
+        let path = Path::new("/nonexistent/APGBUILD");
+
+        let from_recipe = resolve_options(&info, path, "x86_64".into(), None, None, Vec::new());
+        assert_eq!(from_recipe.package_type, "misc");
+        assert_eq!(from_recipe.maintainer, "Recipe <r@example.org>");
+        assert_eq!(from_recipe.tags, strings(&["recipe"]));
+
+        let overridden = resolve_options(
+            &info,
+            path,
+            "x86_64".into(),
+            Some("binary".into()),
+            Some("Cli <c@example.org>".into()),
+            strings(&["cli"]),
+        );
+        assert_eq!(overridden.package_type, "binary");
+        assert_eq!(overridden.maintainer, "Cli <c@example.org>");
+        assert_eq!(overridden.tags, strings(&["cli"]));
+    }
+
+    #[test]
+    fn defaults_without_recipe_values() {
+        let info = PkgbuildInfo::default();
+        let options = resolve_options(
+            &info,
+            Path::new("/nonexistent/APGBUILD"),
+            "x86_64".into(),
+            None,
+            None,
+            Vec::new(),
+        );
+        assert_eq!(options.package_type, "binary");
+        assert_eq!(options.maintainer, "Unknown");
     }
 
     #[test]

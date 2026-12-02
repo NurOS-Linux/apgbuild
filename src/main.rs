@@ -14,7 +14,6 @@ use clap::Parser;
 use dryoc::sign::SigningKeyPair;
 
 use cli::{BuildArgs, Cli, Command, KeygenArgs, VerifyArgs};
-use mapper::MapOptions;
 use packager::{Compression, PackageInputs};
 
 fn main() {
@@ -66,45 +65,31 @@ fn run_build(args: BuildArgs) -> error::Result<()> {
         );
     }
 
-    let package_type = args
-        .package_type
-        .or_else(|| info.pkgtype.clone())
-        .unwrap_or_else(|| "binary".to_string());
+    let map_options = mapper::resolve_options(
+        &info,
+        &recipe_path,
+        arch,
+        args.package_type,
+        args.maintainer,
+        args.tags,
+    );
 
     println!(
         "apgbuild: building {} {} for {}",
         info.pkgname,
         info.full_version(),
-        arch
+        map_options.arch
     );
-    let allow_empty = mapper::allow_empty_pkgdir(&info, &package_type);
+    let allow_empty = mapper::allow_empty_pkgdir(&info, &map_options.package_type);
     let build_output = builder::run_build_and_package(
         &startdir,
         &recipe_path,
         &srcdir,
         &info,
-        &arch,
+        &map_options.arch,
         allow_empty,
     )?;
 
-    let maintainer = args
-        .maintainer
-        .or_else(|| info.maintainer.clone())
-        .or_else(|| pkgbuild::extract_maintainer_comment(&recipe_path))
-        .unwrap_or_else(|| "Unknown".to_string());
-
-    let tags = if args.tags.is_empty() {
-        info.tags.clone()
-    } else {
-        args.tags
-    };
-
-    let map_options = MapOptions {
-        arch,
-        package_type,
-        maintainer,
-        tags,
-    };
     let metadata = mapper::map_to_metadata(&info, &map_options)?;
 
     let compression = Compression::from_flag(&args.compression).ok_or_else(|| {
