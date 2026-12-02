@@ -17,10 +17,28 @@ pub fn write_keypair(
     secret_path: &Path,
 ) -> Result<()> {
     fs::write(public_path, keypair.public_key.as_slice()).map_err(|e| error::io(public_path, e))?;
-    fs::write(secret_path, keypair.secret_key.as_slice()).map_err(|e| error::io(secret_path, e))?;
-
+    write_secret_file(secret_path, keypair.secret_key.as_slice())?;
     set_owner_only_permissions(secret_path)?;
     Ok(())
+}
+
+#[cfg(unix)]
+fn write_secret_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| error::io(path, e))?;
+    file.write_all(bytes).map_err(|e| error::io(path, e))
+}
+
+#[cfg(not(unix))]
+fn write_secret_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    fs::write(path, bytes).map_err(|e| error::io(path, e))
 }
 
 #[cfg(unix)]
@@ -84,4 +102,36 @@ pub fn write_signature(signature: &Signature, path: &Path) -> Result<()> {
 pub fn read_signature(path: &Path) -> Result<Signature> {
     let bytes = fs::read(path).map_err(|e| error::io(path, e))?;
     Signature::try_from(bytes.as_slice()).map_err(|_| ApgError::InvalidKey(path.to_path_buf()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sign_and_verify_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("p.apg");
+        fs::write(&package, b"payload").unwrap();
+        let keypair = generate_keypair();
+        let signature = sign_file(&package, &keypair.secret_key).unwrap();
+        verify_file(&package, &signature, &keypair.public_key).unwrap();
+
+        fs::write(&package, b"tampered").unwrap();
+        assert!(verify_file(&package, &signature, &keypair.public_key).is_err());
+    }
+
+    #[test]
+    fn secret_key_file_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let public_path = dir.path().join("k.pub.key");
+        let secret_path = dir.path().join("k.secret");
+        let keypair = generate_keypair();
+        write_keypair(&keypair, &public_path, &secret_path).unwrap();
+        let mode = fs::metadata(&secret_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        load_secret_key(&secret_path).unwrap();
+        load_public_key(&public_path).unwrap();
+    }
 }
