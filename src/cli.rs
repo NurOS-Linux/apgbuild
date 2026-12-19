@@ -52,8 +52,11 @@ pub struct BuildArgs {
     #[arg(long = "offline")]
     pub offline: bool,
 
-    #[arg(long = "container")]
+    #[arg(long = "container", conflicts_with = "rootfs")]
     pub container: Option<String>,
+
+    #[arg(long = "rootfs")]
+    pub rootfs: Option<PathBuf>,
 
     #[arg(long = "runtime", requires = "container", value_parser = ["docker", "podman"])]
     pub runtime: Option<String>,

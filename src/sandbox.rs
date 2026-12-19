@@ -1,5 +1,5 @@
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::error::{self, ApgError, Result};
@@ -8,6 +8,7 @@ use crate::pkgbuild::bash_run_streaming;
 pub enum Sandbox {
     Host,
     Container { runtime: String, image: String },
+    Rootfs { dir: PathBuf },
 }
 
 pub fn run_script(
@@ -23,6 +24,7 @@ pub fn run_script(
         Sandbox::Container { runtime, image } => {
             run_in_container(runtime, image, script, args, startdir, pkgdir, arch)
         }
+        Sandbox::Rootfs { dir } => run_in_rootfs(dir, script, args, startdir, pkgdir),
     }
 }
 
@@ -71,10 +73,60 @@ fn run_in_container(
         }
     }
 
-    let status = command
-        .arg("-w")
+    command.arg("-w").arg(startdir_str).arg(image);
+    run_bash(command, runtime, script, args)
+}
+
+fn run_in_rootfs(
+    rootfs: &Path,
+    script: &str,
+    args: &[&str],
+    startdir: &Path,
+    pkgdir: &Path,
+) -> Result<()> {
+    let rootfs_str = error::path_str(rootfs)?;
+    let startdir_str = error::path_str(startdir)?;
+    let pkgdir_str = error::path_str(pkgdir)?;
+
+    let mut command = Command::new("bwrap");
+    command
+        .arg("--die-with-parent")
+        .arg("--unshare-user")
+        .arg("--unshare-pid")
+        .arg("--unshare-ipc")
+        .arg("--ro-bind")
+        .arg(rootfs_str)
+        .arg("/")
+        .arg("--dev")
+        .arg("/dev")
+        .arg("--proc")
+        .arg("/proc")
+        .arg("--tmpfs")
+        .arg("/tmp")
+        .arg("--setenv")
+        .arg("HOME")
+        .arg("/tmp")
+        .arg("--bind")
         .arg(startdir_str)
-        .arg(image)
+        .arg(startdir_str)
+        .arg("--bind")
+        .arg(pkgdir_str)
+        .arg(pkgdir_str);
+
+    if let Some(parent) = startdir.parent() {
+        let files_dir = parent.join("files");
+        if files_dir.is_dir() {
+            let files_str = error::path_str(&files_dir)?;
+            command.arg("--ro-bind").arg(files_str).arg(files_str);
+        }
+    }
+
+    command.arg("--chdir").arg(startdir_str);
+    run_bash(command, "bwrap", script, args)
+}
+
+fn run_bash(mut command: Command, program: &str, script: &str, args: &[&str]) -> Result<()> {
+    let status = command
         .arg("bash")
         .arg("--noprofile")
         .arg("--norc")
@@ -83,7 +135,7 @@ fn run_in_container(
         .arg("apgbuild")
         .args(args)
         .status()
-        .map_err(|e| ApgError::ContainerSpawn(runtime.to_string(), e))?;
+        .map_err(|e| ApgError::SandboxSpawn(program.to_string(), e))?;
 
     if !status.success() {
         return Err(ApgError::BuildFailed(status.to_string()));

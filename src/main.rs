@@ -87,12 +87,13 @@ fn run_build(args: BuildArgs) -> error::Result<()> {
         map_options.arch
     );
     let allow_empty = mapper::allow_empty_pkgdir(&info, &map_options.package_type);
-    let sandbox = match args.container {
-        Some(image) => Sandbox::Container {
+    let sandbox = match (args.container, args.rootfs) {
+        (Some(image), _) => Sandbox::Container {
             runtime: args.runtime.unwrap_or_else(|| "docker".to_string()),
             image,
         },
-        None => Sandbox::Host,
+        (None, Some(dir)) => Sandbox::Rootfs { dir },
+        (None, None) => Sandbox::Host,
     };
     let build_output = builder::run_build_and_package(
         &startdir,
