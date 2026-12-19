@@ -241,14 +241,17 @@ fn download_cached(url: &str, filename: &str, offline: bool) -> Result<(PathBuf,
         ));
     }
 
-    let tmp_path = cache_dir.join(format!("{}.part", cache_name));
-    {
-        let mut file = fs::File::create(&tmp_path).map_err(|e| error::io(&tmp_path, e))?;
-        let body = response.into_body();
-        let mut reader = body.into_reader();
-        io::copy(&mut reader, &mut file).map_err(|e| error::io(&tmp_path, e))?;
-    }
-    fs::rename(&tmp_path, &cached_path).map_err(|e| error::io(&cached_path, e))?;
+    let mut tmp_file = tempfile::Builder::new()
+        .prefix(&format!("{}.", cache_name))
+        .suffix(".part")
+        .tempfile_in(&cache_dir)
+        .map_err(|e| error::io(&cache_dir, e))?;
+    let body = response.into_body();
+    let mut reader = body.into_reader();
+    io::copy(&mut reader, &mut tmp_file).map_err(|e| error::io(tmp_file.path(), e))?;
+    tmp_file
+        .persist(&cached_path)
+        .map_err(|e| error::io(&cached_path, e.error))?;
 
     Ok((cached_path, false))
 }
