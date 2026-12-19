@@ -7,6 +7,7 @@ mod mapper;
 mod metadata;
 mod packager;
 mod pkgbuild;
+mod sandbox;
 mod signer;
 
 use std::fs;
@@ -17,6 +18,7 @@ use dryoc::sign::SigningKeyPair;
 
 use cli::{BuildArgs, Cli, Command, FetchArgs, InfoArgs, KeygenArgs, VerifyArgs};
 use packager::{Compression, PackageInputs};
+use sandbox::Sandbox;
 
 fn main() {
     let cli = Cli::parse();
@@ -92,6 +94,7 @@ fn run_build(args: BuildArgs) -> error::Result<()> {
         &info,
         &map_options.arch,
         allow_empty,
+        &Sandbox::Host,
     )?;
 
     let metadata = mapper::map_to_metadata(&info, &map_options)?;

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{self, ApgError, Result};
 use crate::pkgbuild::PkgbuildInfo;
+use crate::sandbox::{self, Sandbox};
 
 const BUILD_SCRIPT: &str = r#"
 set -euo pipefail
@@ -50,6 +51,7 @@ pub fn run_build_and_package(
     info: &PkgbuildInfo,
     arch: &str,
     allow_empty: bool,
+    sandbox: &Sandbox,
 ) -> Result<BuildOutput> {
     let tempdir = tempfile::Builder::new()
         .prefix("apgbuild-pkgdir-")
@@ -58,7 +60,8 @@ pub fn run_build_and_package(
     let pkgdir = tempdir.path().join("pkg");
     fs::create_dir_all(&pkgdir).map_err(|e| error::io(&pkgdir, e))?;
 
-    crate::pkgbuild::bash_run_streaming(
+    sandbox::run_script(
+        sandbox,
         BUILD_SCRIPT,
         &[
             error::path_str(startdir)?,
