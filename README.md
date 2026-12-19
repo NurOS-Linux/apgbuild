@@ -34,6 +34,15 @@ Native additions on top of PKGBUILD:
 cargo build --release
 ```
 
+A statically linked binary that does not depend on the libc of the machine it runs on can be built for the musl target:
+
+```
+rustup target add x86_64-unknown-linux-musl
+cargo build --release --target x86_64-unknown-linux-musl
+```
+
+This needs `musl-gcc` on `PATH` (package `musl` on Arch Linux), because the `zstd` and `xz` backends compile C code. `.cargo/config.toml` points the C compiler for this target at `musl-gcc`; set `CC_x86_64_unknown_linux_musl` to use a different one. The binary is written to `target/x86_64-unknown-linux-musl/release/apgbuild`.
+
 Requires a `bash` binary on `PATH` (used to source and execute the PKGBUILD, exactly like makepkg does) and a C toolchain for the `zstd`/`xz` compression backends.
 
 ## Usage
