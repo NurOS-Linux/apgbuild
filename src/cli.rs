@@ -51,6 +51,12 @@ pub struct BuildArgs {
 
     #[arg(long = "offline")]
     pub offline: bool,
+
+    #[arg(long = "container")]
+    pub container: Option<String>,
+
+    #[arg(long = "runtime", requires = "container", value_parser = ["docker", "podman"])]
+    pub runtime: Option<String>,
 }
 
 #[derive(Debug, Parser)]

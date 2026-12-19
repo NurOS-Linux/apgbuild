@@ -87,6 +87,13 @@ fn run_build(args: BuildArgs) -> error::Result<()> {
         map_options.arch
     );
     let allow_empty = mapper::allow_empty_pkgdir(&info, &map_options.package_type);
+    let sandbox = match args.container {
+        Some(image) => Sandbox::Container {
+            runtime: args.runtime.unwrap_or_else(|| "docker".to_string()),
+            image,
+        },
+        None => Sandbox::Host,
+    };
     let build_output = builder::run_build_and_package(
         &startdir,
         &recipe_path,
@@ -94,7 +101,7 @@ fn run_build(args: BuildArgs) -> error::Result<()> {
         &info,
         &map_options.arch,
         allow_empty,
-        &Sandbox::Host,
+        &sandbox,
     )?;
 
     let metadata = mapper::map_to_metadata(&info, &map_options)?;

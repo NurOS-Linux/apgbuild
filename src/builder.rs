@@ -73,6 +73,8 @@ pub fn run_build_and_package(
             arch,
         ],
         startdir,
+        &pkgdir,
+        arch,
     )?;
 
     let has_entries = fs::read_dir(&pkgdir)

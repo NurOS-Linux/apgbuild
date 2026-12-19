@@ -13,6 +13,9 @@ pub enum ApgError {
     #[error("bash helper exited with status {status}\nstderr:\n{stderr}")]
     BashFailed { status: String, stderr: String },
 
+    #[error("failed to run container runtime '{0}': {1}")]
+    ContainerSpawn(String, #[source] std::io::Error),
+
     #[error("failed to parse declare -p output: {0}")]
     DeclareParse(String),
 
