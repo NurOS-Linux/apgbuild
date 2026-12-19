@@ -89,7 +89,7 @@ apgbuild build ./pkg --rootfs /var/lib/rootfs/nuros
 - `--rootfs` runs `bwrap` with the given directory as a read-only `/`, a private `/tmp`, `/dev` and `/proc`, and the same bind mounts. The network is not isolated. It needs `bwrap` on `PATH` and unprivileged user namespaces enabled on the host. The directory must contain `bash`.
 - A sibling `../files` directory is mounted read-only if it exists.
 - `makedepends` are not installed. They must already be present in the image or root filesystem.
-- Because `package()` does not run as root, a recipe that calls `chown` fails in both modes.
+- `package()` runs as the invoking user, not as root. `chown` to that user succeeds, `chown` to any other user (for example `root`) fails in both modes.
 - Building for another architecture requires the image or root filesystem for that architecture and `qemu-user` with `binfmt` set up on the host. With `--rootfs`, `--arch` only sets `CARCH` and the metadata.
 
 ### Fetching sources separately
