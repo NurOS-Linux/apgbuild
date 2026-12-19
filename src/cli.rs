@@ -86,6 +86,9 @@ pub struct InfoArgs {
     #[arg(long = "json")]
     pub json: bool,
 
+    #[arg(long = "makedepends", conflicts_with = "json")]
+    pub makedepends: bool,
+
     #[arg(long = "arch")]
     pub arch: Option<String>,
 

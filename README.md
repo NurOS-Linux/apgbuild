@@ -112,6 +112,8 @@ apgbuild info ./path/to/pkgbuild-dir --json
 
 Prints the metadata that `build` would write to `metadata.json`, without downloading sources or running any build function. Without `--json` the same fields are printed as `key: value` lines. `--arch`, `--type`, `--maintainer` and `--tag` behave as in `build`. `pkgver()` is not executed, so a recipe that computes its version dynamically reports the static `pkgver=` value.
 
+`apgbuild info ./path/to/pkgbuild-dir --makedepends` prints the recipe's `makedepends=()` entries as written, one per line. They are not part of `metadata.json`, so `--json` does not include them. The flag cannot be combined with `--json`.
+
 ### Key generation
 
 ```

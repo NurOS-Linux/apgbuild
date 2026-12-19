@@ -189,6 +189,13 @@ fn run_info(args: InfoArgs) -> error::Result<()> {
     let arch = args.arch.unwrap_or_else(default_arch);
     let (info, _) = pkgbuild::parse_pkgbuild(&startdir, &recipe_path, &startdir, &arch, false)?;
 
+    if args.makedepends {
+        for dep in &info.makedepends {
+            println!("{}", dep);
+        }
+        return Ok(());
+    }
+
     let map_options = mapper::resolve_options(
         &info,
         &recipe_path,
