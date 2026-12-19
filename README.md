@@ -52,6 +52,9 @@ Useful flags:
 - `-o, --output <path>` - exact output file path, or an existing directory to place the auto-named file into.
 - `--output-dir <dir>` - directory to place the auto-named `.apg` file into; created if missing. Takes effect when `--output` isn't given, or when `--output` points at a path that doesn't exist yet as a directory.
 - `--offline` - do not use the network: downloadable sources must already be in the cache (see `fetch` below), otherwise the build fails.
+- `--container <image>` - run `prepare()`, `build()` and `package()` in a container instead of on the host (see below).
+- `--runtime docker|podman` - container runtime used with `--container` (default `docker`).
+- `--rootfs <dir>` - run `prepare()`, `build()` and `package()` in a `bwrap` sandbox on top of an unpacked root filesystem. Cannot be combined with `--container`.
 - `-c, --clean` - wipe an existing `src/` before repreparing it, instead of reusing whatever a previous (possibly failed) run left behind.
 - `--sign-key mykey.key` - sign the resulting `.apg` file (see below).
 
@@ -71,6 +74,23 @@ Recognized archives (`.tar.gz`/`.tgz`, `.tar.xz`/`.txz`, `.tar.bz2`/`.tbz2`, `.t
 `prepare()`, `build()`, and `package()` run with `MAKEFLAGS` and `NINJAFLAGS` defaulted to `-j$(nproc)` if the recipe (or the environment `apgbuild` was invoked from) doesn't already set them, so a clean-room build isn't accidentally single-threaded.
 
 Because `package()` always installs into `$pkgdir` (a throwaway directory under a fresh `tempfile` temporary directory, never the real filesystem), running `apgbuild build` never writes to the host's real `/usr`, `/etc`, and so on, even when the recipe's `package()` uses `install -Dm... "$pkgdir/usr/bin/..."` verbatim, exactly as makepkg guarantees.
+
+### Building in another environment
+
+By default `prepare()`, `build()` and `package()` run on the host. With `--container` or `--rootfs` only these three functions run in the target environment. Reading the recipe (`source` of the recipe and of the `.install` file, `pkgver()`), fetching sources, packaging and signing still run on the host, so a recipe's top-level code is executed on the host.
+
+```
+apgbuild build ./pkg --container debian:stable
+apgbuild build ./pkg --container fedora:latest --runtime podman
+apgbuild build ./pkg --rootfs /var/lib/rootfs/nuros
+```
+
+- `--container` runs `<runtime> run --rm --platform <platform>` as the owner of the build directory (not as root), with the recipe directory and `$pkgdir` bind-mounted at the same paths. The platform is derived from `--arch` (`linux/amd64`, `linux/arm64`, `linux/riscv64`). The image must contain `bash`.
+- `--rootfs` runs `bwrap` with the given directory as a read-only `/`, a private `/tmp`, `/dev` and `/proc`, and the same bind mounts. The network is not isolated. It needs `bwrap` on `PATH` and unprivileged user namespaces enabled on the host. The directory must contain `bash`.
+- A sibling `../files` directory is mounted read-only if it exists.
+- `makedepends` are not installed. They must already be present in the image or root filesystem.
+- Because `package()` does not run as root, a recipe that calls `chown` fails in both modes.
+- Building for another architecture requires the image or root filesystem for that architecture and `qemu-user` with `binfmt` set up on the host. With `--rootfs`, `--arch` only sets `CARCH` and the metadata.
 
 ### Fetching sources separately
 
